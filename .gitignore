@@ -1,0 +1,9 @@
+node_modules/
+logs/
+.env
+
+# SQLite-database plus zijn WAL- en shared-memory-bestanden.
+data/*.db
+data/*.db-*
+
+*.log

@@ -1,0 +1,41 @@
+# systemd unit voor een VPS. De betrouwbaardere optie: geen slaapstand,
+# geen inloggen nodig, draait door als je laptop dicht gaat.
+#
+#   scp -r coingrabbering user@vps:/opt/
+#   sudo cp /opt/coingrabbering/scripts/coingrabbering.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now coingrabbering
+#   journalctl -u coingrabbering -f
+#
+# Node 24 of hoger is vereist voor native TypeScript en node:sqlite.
+
+[Unit]
+Description=coingrabbering - Solana token scanner en outcome tracker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=coingrabbering
+WorkingDirectory=/opt/coingrabbering
+ExecStart=/usr/bin/node src/cli/index.ts run
+Environment=NODE_ENV=production
+
+# Altijd herstarten: elke gemiste ronde is een uitkomst die je niet meer kunt meten.
+Restart=always
+RestartSec=15
+StartLimitIntervalSec=0
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=coingrabbering
+
+# De scanner heeft niets nodig buiten zijn eigen map en het netwerk.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/coingrabbering/data /opt/coingrabbering/logs
+
+[Install]
+WantedBy=multi-user.target

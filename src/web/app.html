@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>coingrabbering</title>
+<style>
+  :root {
+    --bg: #0e1116;
+    --panel: #161b22;
+    --panel-2: #1c2230;
+    --line: #262d3a;
+    --text: #d8dee9;
+    --muted: #7d8797;
+    --green: #3fb950;
+    --red: #f4564a;
+    --amber: #d29922;
+    --blue: #58a6ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  header {
+    display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap;
+    padding: 16px 20px; border-bottom: 1px solid var(--line); background: var(--panel);
+    position: sticky; top: 0; z-index: 10;
+  }
+  h1 { font-size: 15px; margin: 0; letter-spacing: .5px; }
+  h2 { font-size: 13px; margin: 0 0 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+  .paper { font-size: 11px; padding: 2px 7px; border-radius: 3px; background: #3a2d10; color: var(--amber); border: 1px solid #5a4718; }
+  .spacer { flex: 1; }
+  .stamp { color: var(--muted); font-size: 12px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  .dot.on { background: var(--green); }
+  .dot.idle { background: var(--amber); }
+  .dot.off { background: var(--red); }
+
+  main { padding: 20px; max-width: 1400px; margin: 0 auto; }
+  section { margin-bottom: 28px; }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; }
+  .card .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .8px; }
+  .card .value { font-size: 20px; margin-top: 4px; }
+  .card .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+  .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); }
+  th, td { padding: 8px 12px; text-align: left; white-space: nowrap; }
+  th { color: var(--muted); font-weight: normal; font-size: 11px; text-transform: uppercase; letter-spacing: .8px; border-bottom: 1px solid var(--line); }
+  tbody tr { border-bottom: 1px solid var(--line); }
+  tbody tr:last-child { border-bottom: none; }
+  tbody tr:hover { background: var(--panel-2); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+  .up { color: var(--green); }
+  .down { color: var(--red); }
+  .dim { color: var(--muted); }
+  .tag { font-size: 11px; padding: 1px 6px; border-radius: 3px; border: 1px solid var(--line); }
+  .tag.trade { color: var(--green); border-color: #1d4429; }
+  .tag.no_trade { color: var(--muted); }
+  .tag.blocked { color: var(--red); border-color: #4d2220; }
+  .bar { height: 4px; background: var(--panel-2); border-radius: 2px; overflow: hidden; min-width: 60px; }
+  .bar > i { display: block; height: 100%; background: var(--blue); }
+  .empty { padding: 18px; color: var(--muted); background: var(--panel); }
+  a { color: var(--blue); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  footer { padding: 0 20px 30px; color: var(--muted); font-size: 12px; max-width: 1400px; margin: 0 auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>coingrabbering</h1>
+  <span class="paper">PAPER — geen echte trades</span>
+  <span class="spacer"></span>
+  <span id="scanner" class="stamp"></span>
+  <span id="stamp" class="stamp"></span>
+</header>
+
+<main>
+  <section>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <section>
+    <h2>Open posities</h2>
+    <div id="open"></div>
+  </section>
+
+  <section>
+    <h2>Gesloten posities</h2>
+    <div id="closed"></div>
+  </section>
+
+  <section>
+    <h2>Beste kansen (laatste 24 uur)</h2>
+    <div id="opps"></div>
+  </section>
+
+  <section>
+    <h2>Dataset</h2>
+    <div class="cards" id="dataset"></div>
+  </section>
+</main>
+
+<footer id="foot"></footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let rate = null;
+
+const nf = (v, d = 2) => Number(v).toLocaleString('nl-NL', { minimumFractionDigits: d, maximumFractionDigits: d });
+const eur = (sol) => rate === null ? '—' : (sol < 0 ? '-' : '') + 'EUR ' + nf(Math.abs(sol * rate));
+const pct = (v, d = 1) => (v >= 0 ? '+' : '') + nf(v, d) + '%';
+const cls = (v) => v > 0 ? 'up' : v < 0 ? 'down' : 'dim';
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const ago = (iso) => {
+  if (!iso) return '—';
+  const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return s + 's';
+  if (s < 3600) return Math.round(s / 60) + 'm';
+  if (s < 86400) return Math.round(s / 3600) + 'u';
+  return Math.round(s / 86400) + 'd';
+};
+
+const card = (label, value, sub, klass) =>
+  `<div class="card"><div class="label">${esc(label)}</div>` +
+  `<div class="value ${klass || ''}">${value}</div>` +
+  `<div class="sub">${sub || ''}</div></div>`;
+
+const table = (headers, rows, emptyText) => {
+  if (!rows.length) return `<div class="empty">${esc(emptyText)}</div>`;
+  const head = headers.map((h) => `<th class="${h.num ? 'num' : ''}">${esc(h.label)}</th>`).join('');
+  return `<div class="scroll"><table><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+};
+
+function renderCards(s) {
+  const p = s.portfolio;
+  const start = s.account ? s.account.startEur : 0;
+  $('cards').innerHTML = [
+    card('Equity', eur(p.equitySol), nf(p.equitySol, 3) + ' SOL'),
+    card('Rendement', pct(p.returnPct, 2), 'gemeten in SOL', cls(p.returnPct)),
+    card('Ongerealiseerd', eur(p.unrealizedSol), p.openPositions + ' open posities', cls(p.unrealizedSol)),
+    card('Gerealiseerd', eur(p.realizedSol), 'fees ' + eur(p.feesSol), cls(p.realizedSol)),
+    card('Trades', p.wins + 'W / ' + p.losses + 'L',
+      p.closedPositions ? nf((p.wins / p.closedPositions) * 100, 0) + '% win rate' : 'nog geen afgesloten trades'),
+    card('Per trade', eur(s.sizing.positionSol),
+      'max verlies ' + eur(s.sizing.maxLossSol) + ' (' + nf(s.sizing.maxLossPctOfEquity, 2) + '%)'),
+    card('Startbalans', 'EUR ' + nf(start, 0),
+      s.account ? nf(s.account.startSol, 3) + ' SOL @ ' + nf(s.account.solEurAtStart) : 'geen account'),
+    card('Kill switch', p.lossStreak >= 3 ? 'ACTIEF' : 'uit',
+      p.lossStreak + ' verliezen op rij', p.lossStreak >= 3 ? 'down' : 'dim'),
+  ].join('');
+}
+
+function renderOpen(s) {
+  const rows = s.open.map((r) => `<tr>
+    <td>${esc(r.symbol)}</td>
+    <td class="num">${eur(r.sizeSol)}</td>
+    <td class="num"><div class="bar" title="${nf(r.remainingPct, 0)}% open"><i style="width:${r.remainingPct}%"></i></div></td>
+    <td class="num ${cls(r.changePct)}">${pct(r.changePct)}</td>
+    <td class="num ${cls(r.unrealizedSol)}">${eur(r.unrealizedSol)}</td>
+    <td class="num dim">${pct(r.peakPct)}</td>
+    <td class="num ${r.stopPct >= 0 ? 'up' : 'dim'}">${pct(r.stopPct)}</td>
+    <td class="num">${r.tpHits}/3</td>
+    <td class="num dim">${r.entryScore === null ? '—' : nf(r.entryScore, 0)}</td>
+    <td class="dim">${ago(r.openedAt)} geleden</td>
+    <td class="dim">${r.stale ? 'nog niet gemarkeerd' : ago(r.lastMarkAt) + ' geleden'}</td>
+  </tr>`);
+
+  $('open').innerHTML = table([
+    { label: 'Token' }, { label: 'Inzet', num: 1 }, { label: 'Rest', num: 1 },
+    { label: 'Koers', num: 1 }, { label: 'P/L', num: 1 }, { label: 'Piek', num: 1 },
+    { label: 'Stop', num: 1 }, { label: 'TP', num: 1 }, { label: 'Score', num: 1 },
+    { label: 'Geopend' }, { label: 'Gemarkeerd' },
+  ], rows, 'Geen open posities. De scanner opent er een zodra een token door alle gates komt.');
+}
+
+function renderClosed(s) {
+  const rows = s.closed.map((r) => `<tr>
+    <td>${esc(r.symbol)}</td>
+    <td class="num">${eur(r.size_sol)}</td>
+    <td class="num ${cls(r.pnl_sol)}">${eur(r.pnl_sol)}</td>
+    <td class="num ${cls(r.pnl_pct)}">${pct(r.pnl_pct)}</td>
+    <td class="num">${r.tp_hits}/3</td>
+    <td class="num dim">${r.entry_score === null ? '—' : nf(r.entry_score, 0)}</td>
+    <td class="dim">${esc(r.close_reason)}</td>
+    <td class="dim">${ago(r.closed_at)} geleden</td>
+  </tr>`);
+
+  $('closed').innerHTML = table([
+    { label: 'Token' }, { label: 'Inzet', num: 1 }, { label: 'P/L', num: 1 }, { label: 'P/L %', num: 1 },
+    { label: 'TP', num: 1 }, { label: 'Score', num: 1 }, { label: 'Reden' }, { label: 'Gesloten' },
+  ], rows, 'Nog geen afgesloten trades.');
+}
+
+function renderOpps(s) {
+  const rows = s.opportunities.map((r) => {
+    const blocks = JSON.parse(r.blocks || '[]');
+    const verdict = String(r.verdict).toLowerCase();
+    return `<tr>
+      <td>${esc(r.symbol)}</td>
+      <td class="num">${nf(r.trade_score, 1)}</td>
+      <td class="num dim">${nf(r.opportunity, 0)}</td>
+      <td class="num ${r.rug_risk > 45 ? 'down' : r.rug_risk > 30 ? '' : 'up'}">${nf(r.rug_risk, 0)}</td>
+      <td><span class="tag ${verdict}">${esc(r.verdict)}</span></td>
+      <td class="dim">${esc(blocks[0] || '')}</td>
+      <td class="dim">${ago(r.ts)} geleden</td>
+    </tr>`;
+  });
+
+  $('opps').innerHTML = table([
+    { label: 'Token' }, { label: 'Trade score', num: 1 }, { label: 'Kans', num: 1 },
+    { label: 'Rug risk', num: 1 }, { label: 'Oordeel' }, { label: 'Eerste blokkade' }, { label: 'Beoordeeld' },
+  ], rows, 'Nog niets beoordeeld. Start de scanner met: npm run run');
+}
+
+function renderDataset(s) {
+  const d = s.dataset;
+  const sp = d.spread || {};
+  const total = Object.values(sp).reduce((a, b) => a + b, 0);
+  const share = (k) => total ? nf(((sp[k] || 0) / total) * 100, 0) + '%' : '—';
+
+  $('dataset').innerHTML = [
+    card('Uitkomsten', d.outcomesDone, d.outcomesPending + ' openstaand'),
+    card('Rugs', sp.RUG || 0, share('RUG') + ' van de gemeten tokens', 'down'),
+    card('Pump / moon', (sp.PUMP || 0) + ' / ' + (sp.MOON || 0), 'piek boven +25% / +100%', 'up'),
+    card('Beoordelingen', d.scores, d.tokens + ' tokens bekend'),
+    card('Snapshots', d.snapshots, 'marktmetingen'),
+  ].join('');
+}
+
+function renderStatus(s) {
+  const sc = s.scanner;
+  let html = '';
+  if (!sc) {
+    html = '<span class="dot off"></span>scanner nog niet gedraaid';
+  } else {
+    const stale = sc.ageSeconds > 300;
+    const dot = sc.running ? 'on' : stale ? 'off' : 'idle';
+    const label = sc.running ? 'scan bezig' : 'laatste scan ' + ago(sc.started_at) + ' geleden';
+    html = `<span class="dot ${dot}"></span>${esc(label)} · ${sc.enriched} beoordeeld, ${sc.blocked} geblokkeerd`;
+    if (sc.error) html += ` · <span class="down">${esc(sc.error)}</span>`;
+  }
+  $('scanner').innerHTML = html;
+
+  $('foot').innerHTML =
+    `Mode: <strong>${esc(s.sizing.mode)}</strong> · positiegrootte: <strong>${esc(s.sizing.sizing)}</strong> ` +
+    `(${nf(s.sizing.positionPctOfEquity, 1)}% van equity, max ${s.sizing.maxOpenPositions} posities)` +
+    (rate ? ` · SOL = EUR ${nf(rate)}` : '') +
+    `<br>Alleen-lezen dashboard. Het toont wat de scanner in de database zet; ververst elke 8 seconden.`;
+}
+
+async function tick() {
+  try {
+    const res = await fetch('/api/state');
+    if (!res.ok) throw new Error('status ' + res.status);
+    const s = await res.json();
+    rate = s.solEurRate;
+    renderCards(s);
+    renderOpen(s);
+    renderClosed(s);
+    renderOpps(s);
+    renderDataset(s);
+    renderStatus(s);
+    $('stamp').textContent = 'bijgewerkt ' + new Date(s.now).toLocaleTimeString('nl-NL');
+  } catch (err) {
+    $('stamp').innerHTML = '<span class="down">geen verbinding met de server</span>';
+  }
+}
+
+tick();
+setInterval(tick, 8000);
+</script>
+</body>
+</html>

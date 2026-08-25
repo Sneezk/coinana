@@ -1,0 +1,23 @@
+{
+  "name": "coingrabbering",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Solana token intelligence: scanner, risk engine, paper trading. Phase 1 - no real trades.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "init": "node src/cli/index.ts init",
+    "scan": "node src/cli/index.ts scan",
+    "analyze": "node src/cli/index.ts analyze",
+    "run": "node src/cli/index.ts run",
+    "report": "node src/cli/index.ts report",
+    "positions": "node src/cli/index.ts positions",
+    "test": "node --test src/**/*.test.ts",
+    "smoke": "node src/paper/engine.smoke.mjs",
+    "calibrate": "node src/cli/index.ts calibrate",
+    "account": "node src/cli/index.ts account",
+    "web": "node src/web/index.ts"
+  }
+}

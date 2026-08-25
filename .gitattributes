@@ -1,0 +1,5 @@
+# In de repo staat alles met LF, ongeacht op welk platform er gewerkt wordt.
+* text=auto eol=lf
+
+# Behalve PowerShell: die wil je op Windows als CRLF uitgechecked hebben.
+*.ps1 text eol=crlf
